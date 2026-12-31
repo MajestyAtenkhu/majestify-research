@@ -35,7 +35,7 @@ Sources were CoinGecko and FRED DGS3MO (rate observation 2026-12-29). [Bitcoin](
 
 **Prompt** — How much of a hypothetical $100,000 exit from the first vault is covered after competition?
 
-**Result** — At 2026-12-31 06:00:32 UTC the automatic `get_liquidity_depth` request returned HTTP 200 with `isError: true` and `upstream_unavailable: Unsupported funded supplier adapter`. Competition-adjusted coverage for that request is unknown. Ask which competitors to model explicitly before making a narrower comparison.
+**Result** — At 2026-12-31 06:00:32 UTC the automatic `get_liquidity_depth` request returned HTTP 200 with `isError: true` and `upstream_unavailable`. Competition-adjusted coverage for that request is unknown. Ask which competitors to model explicitly before making a narrower comparison.
 
 **Prompt** — Show me the 30-day metrics for `majestify-unsupported-example`.
 

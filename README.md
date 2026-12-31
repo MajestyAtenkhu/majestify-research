@@ -48,7 +48,9 @@ Service requests disclose network metadata and the parameters you choose to send
 
 Figures describe historical observations or modeled scenarios. Missing data remains unknown. Review the [recorded outputs](skills/majestify/examples.md), [methodology](https://majestify.ai/methodology) and [license scope](LICENSE). This is educational research. It cannot guarantee liquidity or provide financial advice.
 
-## Security and data quality in 2.0.1
+## Security and data quality in 2.0.2
+
+When you activate this skill, hosts that honor the tool declaration may allow WebFetch requests to majestify.ai without another prompt. The rule covers the exact domain. It does not limit which paths the host can reach. Use only the documented public REST reads under `/_/backend`, over HTTPS without redirects. If the client cannot enforce these limits, skip the request. MCP tools need their own configured permissions. No shell, Python execution or file access is preapproved.
 
 The Python reader accepts public catalog IDs and an integer lookback. It issues GET requests to the catalog and metrics paths on the fixed Majestify host. It does not follow redirects, execute downloaded code, read wallet credentials or send prompts. Standard HTTPS exposes the requested public parameters and connection metadata to the service.
 
