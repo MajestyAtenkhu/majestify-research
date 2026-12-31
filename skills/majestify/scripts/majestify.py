@@ -1,6 +1,6 @@
 """Read-only Majestify asset metrics. Python 3.10+, standard library only."""
 import argparse
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import http.client
 import ipaddress
 import json
@@ -72,12 +72,25 @@ def endpoint(coin=None, days=365):
     return "/metrics/" + coin + "?" + urlencode({"days": days})
 
 
+def unique_object(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("duplicate JSON key")
+        obj[key] = value
+    return obj
+
+
+def reject_constant(_):
+    raise ValueError("invalid JSON number")
+
+
 def fetch(coin=None, days=365):
     path = endpoint(coin, days)
     conn = PublicHTTPS()
     try:
         conn.request("GET", ROOT + path, headers={"Accept": "application/json",
-                                                "User-Agent": "Majestify/2.0"})
+                                                "User-Agent": "Majestify/2.0.1"})
         reply = conn.getresponse()
         if reply.status != 200:
             wait = reply.getheader("Retry-After", "")
@@ -88,17 +101,58 @@ def fetch(coin=None, days=365):
         raw = reply.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
             raise Unavailable("response too large")
-        return json.loads(raw)
+        return json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_constant)
     except (OSError, http.client.HTTPException, ValueError, RecursionError) as exc:
         raise Unavailable("network or JSON error") from exc
     finally:
         conn.close()
 
 
-def clean(value):
-    if isinstance(value, str) and value.strip() and len(value) <= 500 and value.isprintable():
-        return value.strip()
-    return None
+# Keep service-authored prose out of the agent's context.
+PRICE_SOURCES = ("CoinGecko API", "CoinGecko API UTC daily close",
+                 "Binance.US spot daily klines")
+RATE_SOURCES = ("FRED DGS3MO", "FRED DGS3MO public CSV",
+                "U.S. Treasury Daily Treasury Par Yield Curve Rates (3-month CMT)")
+
+
+def price_source(value):
+    if isinstance(value, str) and len(value) <= 160:
+        providers = value.split(", ")
+        if (len(providers) <= len(PRICE_SOURCES) and
+                len(set(providers)) == len(providers) and
+                all(p in PRICE_SOURCES for p in providers)):
+            return ", ".join(p for p in PRICE_SOURCES if p in providers)
+    raise Unavailable("unknown or missing price source")
+
+
+def utc_now():
+    return datetime.now(timezone.utc)
+
+
+def calculation_time(value, received):
+    try:
+        if not isinstance(value, str) or not re.fullmatch(
+                r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+                r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", value):
+            raise ValueError
+        instant = datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        raise Unavailable("missing or invalid calculation time") from None
+    if instant - received > timedelta(minutes=5):
+        raise Unavailable("calculation time is in the future")
+    return instant
+
+
+def source_notes(doc, source):
+    notes = doc.get("source_limitations")
+    limits = []
+    if "Binance.US spot daily klines" in source:
+        limits.append("Binance.US fallback uses USDT as a USD proxy. Its value can differ from USD.")
+    if not isinstance(notes, list):
+        limits.append("Source limitations were not provided in the expected format.")
+    elif notes:
+        limits.append(f"Service reported {len(notes)} source limitation(s). Free text withheld.")
+    return limits
 
 
 def number(value):
@@ -115,23 +169,16 @@ def normalize(doc, coin, days):
     raw = doc.get("metrics")
     if not isinstance(raw, dict):
         raise Unavailable("nested metrics unavailable")
-    source = clean(doc.get("data_source"))
-    stamp = clean(doc.get("computed_at"))
-    try:
-        instant = datetime.fromisoformat((stamp or "").replace("Z", "+00:00"))
-        if instant.tzinfo is None:
-            raise ValueError
-    except ValueError:
-        raise Unavailable("missing or invalid calculation time") from None
-    if not source:
-        raise Unavailable("missing data source")
-
-    notes = doc.get("source_limitations")
-    if not isinstance(notes, list):
-        notes = ["Source limitations were not provided."]
-    limits = [clean(x) or "Unusable source limitation." for x in notes]
+    source = price_source(doc.get("data_source"))
+    received = utc_now()
+    instant = calculation_time(doc.get("computed_at"), received)
+    stamp = instant.isoformat().replace("+00:00", "Z")
+    limits = source_notes(doc, source)
+    stale = received - instant > timedelta(hours=24)
+    if stale:
+        limits.append("Calculation is older than 24 hours. Recheck before comparing.")
     points = doc.get("data_points")
-    if type(points) is not int or points < 0:
+    if type(points) is not int or points < 0 or points > 1_000_000:
         points = None
         limits.append("Observation count unavailable.")
     elif points < 2:
@@ -140,12 +187,16 @@ def normalize(doc, coin, days):
         limits.append(f"{points} price observations for a {days}-day request.")
 
     metrics = {key: number(raw.get(key)) for key in FIELDS}
-    for key in ("standardDeviation", "semiDeviation", "var95", "cvar95"):
+    for key in ("standardDeviation", "semiDeviation"):
         if metrics[key] is not None and metrics[key] < 0:
             metrics[key] = None
     for key in ("compoundedReturn", "annualizedReturn", "averageDailyReturn"):
         if metrics[key] is not None and metrics[key] < -1:
             metrics[key] = None
+    for key in ("var95", "cvar95"):
+        if metrics[key] is not None and not 0 <= metrics[key] <= 1:
+            metrics[key] = None
+            limits.append(f"{key} outside the daily spot loss range was withheld.")
     dd = metrics["maxDrawdown"]
     if dd is not None and not 0 <= dd <= 1:
         metrics["maxDrawdown"] = None
@@ -154,19 +205,22 @@ def normalize(doc, coin, days):
         limits.append("Inconsistent tail losses withheld.")
     for scale, ratio in (("standardDeviation", "sharpeRatio"),
                          ("semiDeviation", "sortinoRatio"), ("maxDrawdown", "calmarRatio")):
-        if not metrics[scale]:
+        if not metrics[scale] or metrics["annualizedReturn"] is None:
             metrics[ratio] = None
     rate = doc.get("risk_free_rate_context")
     rate = rate if isinstance(rate, dict) else {}
-    rate_source = clean(doc.get("risk_free_rate_source"))
+    raw_source = doc.get("risk_free_rate_source")
+    rate_source = raw_source if raw_source in RATE_SOURCES else None
     try:
-        observed = date.fromisoformat(clean(rate.get("observation_date")) or "")
-        if observed > instant.astimezone(timezone.utc).date():
+        observed = date.fromisoformat(rate.get("observation_date", ""))
+        if observed > min(instant.date(), received.date()):
             observed = None
-    except (ValueError, OverflowError):
+    except (TypeError, ValueError, OverflowError):
         observed = None
-    indicative = (not rate_source or rate.get("stale") is not False or
-                  rate.get("attested") is not True or observed is None)
+    indicative = (not rate_source or rate.get("source") != rate_source or
+                  rate.get("stale") is not False or rate.get("attested") is not True or
+                  number(rate.get("rate")) is None or observed is None or stale or
+                  bool(rate.get("limitations")))
     if indicative:
         limits.append("Sharpe and Sortino are indicative. Rate evidence is stale or incomplete.")
     missing = [k for k, v in metrics.items() if v is None]
@@ -239,7 +293,7 @@ def main(args):
         print(json.dumps({"status": "invalid", "error": error}) if "--json" in args else error)
         return 2
     if options.json:
-        print(json.dumps(report, allow_nan=False))
+        print(json.dumps(report, allow_nan=False, ensure_ascii=True))
     else:
         print(report["notice"], "Retrieved", report["retrieved_at"])
         for r in report["results"]:

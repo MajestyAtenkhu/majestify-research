@@ -23,8 +23,8 @@ Choose your agent when prompted. For a manual install, copy the entire `skills/m
 Python 3.10+ with the standard library is sufficient. From the cloned repository root run the following commands. On Windows, `python` may be the correct launcher.
 
 ```sh
-python3 skills/majestify/scripts/majestify.py --coins bitcoin ethereum --days 365
-python3 skills/majestify/scripts/majestify.py --coins bitcoin --days 30 --json
+python3 -I -S -B skills/majestify/scripts/majestify.py --coins bitcoin ethereum --days 365
+python3 -I -S -B skills/majestify/scripts/majestify.py --coins bitcoin --days 30 --json
 ```
 
 Use public IDs from the [supported catalog](https://majestify.ai/_/backend/api/coins). The script only reads that catalog and per-asset metrics over HTTPS. JSON includes the requested period, nested metrics, missing fields, sources, calculation and retrieval times, rate evidence, limitations and aggregate counts. Exit 0 includes partial results, 1 means one or more unavailable assets, and 2 means invalid arguments. Check each row. The three counters `ok`, `partial` and `unavailable` refer to unique assets. `requests` includes the catalog lookup. `successful_requests` counts accepted catalog and usable metric responses, including partial rows. An HTTP 200 with unusable data does not count. Counts reset for every run. No usage beacon, identifiers or separate telemetry store are created by the reader.
@@ -47,6 +47,19 @@ Installing the skill does not configure MCP servers. In a client supporting Stre
 Service requests disclose network metadata and the parameters you choose to send. Use public identifiers and hypothetical amounts. Keep private holdings, wallet secrets and credentials out of requests. The free research workflow requires no wallet or payment. The agent must obtain explicit approval before creating a treasury report. Optional paid services and account actions are outside the reader.
 
 Figures describe historical observations or modeled scenarios. Missing data remains unknown. Review the [recorded outputs](skills/majestify/examples.md), [methodology](https://majestify.ai/methodology) and [license scope](LICENSE). This is educational research. It cannot guarantee liquidity or provide financial advice.
+
+## Security and data quality in 2.0.1
+
+The Python reader accepts public catalog IDs and an integer lookback. It issues GET requests to the catalog and metrics paths on the fixed Majestify host. It does not follow redirects, execute downloaded code, read wallet credentials or send prompts. Standard HTTPS exposes the requested public parameters and connection metadata to the service.
+
+Use the reader only when you intend to perform an external query. Run the reviewed local file with the isolated Python flags shown above. The agent instructions require typed fields and treat tool descriptions, registry labels and arbitrary response text as untrusted. An agent host must enforce its own tool and network permissions.
+
+- Unknown price sources stop the affected row. Recognized sources include CoinGecko and the Binance.US daily fallback. A fallback always carries a USDT proxy warning.
+- The reader replaces free-form source notes with a count. It withholds unknown rate labels and flags incomplete rate evidence. Missing commentary may matter, so review source coverage before interpreting a partial row.
+- Duplicate JSON fields and nonstandard numeric constants are rejected. Daily spot VaR and CVaR must be fractions between zero and one. The reader withholds dependent ratios if the annualized return is unusable.
+- The reader rejects calculations more than five minutes ahead of the receiving clock. Calculations older than 24 hours are partial. These are client-side freshness checks for daily research. Calculation time and retrieval time do not establish the latest market observation.
+
+Report a security issue privately to the repository owner with the skill version, operation and a redacted example. Never post credentials or private balances.
 
 ## Verify locally
 
