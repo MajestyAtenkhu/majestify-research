@@ -1,8 +1,8 @@
 Scope
 
-MIT-0 applies only to the standalone majestify-research skill instructions
-in skills/majestify-research/SKILL.md and the accompanying examples in this
-repository. This grant excludes the Majestify service, backend, datasets,
+MIT-0 applies only to the standalone Majestify skill in skills/majestify/
+and the accompanying examples in this repository.
+This grant excludes the Majestify service, backend, datasets,
 other skills, brand assets and trademarks.
 
 MIT No Attribution

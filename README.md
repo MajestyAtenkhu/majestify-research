@@ -1,32 +1,53 @@
-# Majestify — DeFi Vault Risk Intelligence
+# Majestify — DeFi Risk Intelligence
 
-An Agent Skill for researching Morpho vaults on Ethereum and Base. It teaches an agent to trace liquidity, concentration and changes back to the observations that support them.
+A research skill for agents working with crypto assets, DAO treasuries and Morpho vaults on Ethereum and Base. It connects each result to a source, an observation window and the limits of the available evidence.
 
-**Start with a question.** “Do these two USDC vaults rely on the same liquidity? Show the overlap, the block for each observation and what you could not verify.”
+> “How much liquidity would I count twice if I added these two vaults together?”
 
-## Install
+In a [recorded Ethereum comparison](skills/majestify/examples.md), the two vaults shared seven markets. Their combined liquidity estimate fell by $1,623.60 after removing overlap. The example includes both contracts, the block hash and the exact tool arguments.
 
-Review the [skill instructions](skills/majestify-research/SKILL.md) first. With the [Skills CLI](https://skills.sh/docs/cli), run
+## Install version 2
+
+Review [the skill](skills/majestify/SKILL.md) and [the Python reader](skills/majestify/scripts/majestify.py) first. Install this project skill using a current [Skills CLI](https://skills.sh/docs/cli) and Node.js with npm.
 
 ```sh
-npx skills add MajestyAtenkhu/majestify-research --skill majestify-research
+npx skills add MajestyAtenkhu/majestify-research --skill majestify
 ```
 
-For manual installation, copy only the `skills/majestify-research` directory into the project's `.agents/skills/` for Codex or `.claude/skills/` for Claude Code. Start a new session and ask the agent to use `majestify-research`.
+Choose your agent when prompted. For a manual install, copy the entire `skills/majestify` folder into `.agents/skills/` for Codex or `.claude/skills/` for Claude Code. Restart the agent session and ask it to use `majestify`. Install one copy per agent. If upgrading, retire your previous local copy after verifying the new installation.
 
-## Connect the data source
+**What changed.** The skill ID is now `majestify`. The repository URL stays the same. Version 2 replaces the old classification script with an evidence reader. Update integrations to consume the new JSON envelope. Custom network destinations and prior decision labels are no longer supported.
 
-The instructions contain no executable scripts. Installing them does not configure a server. For scenario analysis, add `https://mcp.majestify.ai/mcp` to your client's remote MCP connections using Streamable HTTP. Confirm discovery of the five read-only tools in the skill. For HTTP-only clients, start with the [public vault catalog](https://majestify.ai/_/backend/api/vaults/morpho?limit=3&offset=0).
+## Try it without an agent
 
-Requests send the chosen network, public identifiers and any requested scenario parameters to Majestify. Keep confidential positions and wallet information out of requests. The free workflow requires no wallet or payment.
+Python 3.10+ with the standard library is sufficient. From the cloned repository root run the following commands. On Windows, `python` may be the correct launcher.
 
-## Try it
+```sh
+python3 skills/majestify/scripts/majestify.py --coins bitcoin ethereum --days 365
+python3 skills/majestify/scripts/majestify.py --coins bitcoin --days 30 --json
+```
 
-- Find two large Morpho vaults on Base. Show the chain, contract, TVL units and data timestamp for each.
-- Compare those vaults for shared liquidity. Which markets could be counted twice?
-- For a specific vault, model a hypothetical USD 100,000 exit. Explain how competition changes the result and which routes were excluded.
-- For the same vault, identify the largest exposure and summarize the past 24 hours of changes.
+Use public IDs from the [supported catalog](https://majestify.ai/_/backend/api/coins). The script only reads that catalog and per-asset metrics over HTTPS. JSON includes the requested period, nested metrics, missing fields, sources, calculation and retrieval times, rate evidence, limitations and aggregate counts. Exit 0 includes partial results, 1 means one or more unavailable assets, and 2 means invalid arguments. Check each row. The three counters `ok`, `partial` and `unavailable` refer to unique assets. `requests` includes the catalog lookup. `successful_requests` counts accepted catalog and usable metric responses, including partial rows. An HTTP 200 with unusable data does not count. Counts reset for every run. No usage beacon, identifiers or separate telemetry store are created by the reader.
 
-Expect source links, observation times, block details when available, and explicit coverage limits. Missing data stays unknown. This is research only. It cannot guarantee liquidity or provide financial advice.
+## Ask an agent
 
-[Majestify](https://majestify.ai/) · [Methodology](https://majestify.ai/methodology) · [API schema](https://majestify.ai/_/backend/openapi.json)
+| Try asking | Source |
+| --- | --- |
+| “Which of these vaults draw from the same markets? Show each block and any excluded balances.” | Morpho MCP |
+| “Estimate a hypothetical $100,000 exit. Show how competition changes the estimate.” | Morpho MCP |
+| “What changed over 24 hours? Which borrowers and collateral dominate the exposure?” | Morpho MCP |
+| “Compare Bitcoin and Ethereum drawdowns, annualized volatility and expected shortfall.” | Reader, Dashboard MCP or REST |
+| “Explain a DAO treasury’s concentration and benchmark using its public report.” | REST treasury reports |
+| “Which estimates rely on a fallback price or a stale Treasury rate?” | REST or Dashboard MCP |
+
+Installing the skill does not configure MCP servers. In a client supporting Streamable HTTP, add the appropriate endpoint and check `tools/list`. Use `https://mcp.majestify.ai/mcp` for vault research and `https://majestify.ai/_/backend/mcp` for Dashboard tools. The [REST schema](https://majestify.ai/_/backend/openapi.json) documents the asset, vault, treasury and discovery operations. Agent workflows are described in [SKILL.md](skills/majestify/SKILL.md).
+
+## Privacy and limits
+
+Service requests disclose network metadata and the parameters you choose to send. Use public identifiers and hypothetical amounts. Keep private holdings, wallet secrets and credentials out of requests. The free research workflow requires no wallet or payment. The agent must obtain explicit approval before creating a treasury report. Optional paid services and account actions are outside the reader.
+
+Figures describe historical observations or modeled scenarios. Missing data remains unknown. Review the [recorded outputs](skills/majestify/examples.md), [methodology](https://majestify.ai/methodology) and [license scope](LICENSE). This is educational research. It cannot guarantee liquidity or provide financial advice.
+
+## Verify locally
+
+Run `python3 -B -m unittest discover -s tests -v` from the repository root. The tests use offline responses and mocked connections. No account or service access is required.
